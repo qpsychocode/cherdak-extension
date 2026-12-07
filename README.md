@@ -1,10 +1,23 @@
-# Чердак — данные входа для подписки
+# Cherdak
 
-Расширение для Chrome, которое помогает оформить подписку ChatGPT, Claude, Grok, X или
+Расширение для Chrome, которое помогает оформить подписку ChatGPT, Claude, Gemini, Grok, X или
 Cursor в магазине [Чердак](https://shop.cherdak.org) **на твой собственный аккаунт**.
 
+![Как скопировать сессию и ID аккаунта ChatGPT](store/extension-chatgpt.gif)
+
+<details>
+<summary>Примеры для Claude и Grok · X · Cursor</summary>
+
+### Claude: Organization ID и sessionKey
+![Claude: Organization ID и sessionKey](store/extension-claude.gif)
+
+### Grok, X и Cursor: токен входа и куки
+![Grok, X и Cursor: токен входа и куки](store/extension-grok.gif)
+
+</details>
+
 Чтобы оплатить подписку на твой аккаунт, магазину нужны данные входа в него: сессия
-ChatGPT, ключ `sessionKey` и Organization ID у Claude, токен входа grok.com. Раньше их
+ChatGPT, ключ `sessionKey` и Organization ID у Claude, куки Gemini, токен входа grok.com. Раньше их
 приходилось доставать вручную через инструменты разработчика. Расширение делает это
 одной кнопкой: открой сайт сервиса, нажми на значок Чердака, выбери то, что просит заказ
 (например, «Скопировать sessionKey»), и вставь результат в заказ.
@@ -15,6 +28,15 @@ ChatGPT, ключ `sessionKey` и Organization ID у Claude, токен вход
 код небольшой: [`extension/`](extension).
 
 Видео — как достать данные для каждого сервиса: [shop.cherdak.org/extension](https://shop.cherdak.org/extension#video).
+
+## Полезные инструкции на сайте Чердака
+
+- [Купить ChatGPT Plus в рублях по СБП (по ID или сессии)](https://shop.cherdak.org/chatgpt-plus)
+- [Оплата ChatGPT Pro 100 / 200 из России](https://shop.cherdak.org/chatgpt-pro)
+- [Подписка Claude Pro / Max / Ultra за рубли](https://shop.cherdak.org/claude)
+- [Оплата Cursor и Grok (The X Subscription) из России](https://shop.cherdak.org/cursor)
+- [Сравнение сервисов оплаты ChatGPT Plus по СБП](https://shop.cherdak.org/guides/sravnenie-servisov-oplaty-chatgpt)
+- [Как оплатить ChatGPT по СБП и условия возврата](https://shop.cherdak.org/oplata)
 
 ## Установка
 
@@ -36,6 +58,7 @@ ChatGPT, ключ `sessionKey` и Organization ID у Claude, токен вход
 | claude.ai | Скопировать sessionKey | ключ `sk-ant-sid…` |
 | | Скопировать Organization ID | выбранная организация (`lastActiveOrg`) |
 | | Скопировать все куки | полные записи куки claude.ai |
+| gemini.google.com | Скопировать все куки | полные записи куки Gemini (`gemini.google.com` и `.google.com`) |
 | grok.com, x.com, cursor.com | Скопировать токен входа | токен `sso` с grok.com: единая подписка X, Grok и Cursor включается там |
 | | Скопировать все куки | полные записи куки grok.com |
 
@@ -48,8 +71,10 @@ ChatGPT, ключ `sessionKey` и Organization ID у Claude, токен вход
 - `activeTab` — узнать адрес открытой вкладки, когда ты нажал на значок, чтобы показать
   нужный сервис.
 - `scripting` — прочитать страницу сессии ChatGPT в его же вкладке для копирования сессии или ID аккаунта.
-- Доступ только к `chatgpt.com`, `chat.openai.com`, `claude.ai`, `grok.com`. Ни к каким
-  другим сайтам, без фоновой работы и аналитики.
+- Доступ только к `chatgpt.com`, `chat.openai.com`, `claude.ai`, `grok.com`,
+  `gemini.google.com` и `google.com` (для общих кук входа `.google.com` без доступа
+  к поддоменам вроде `mail.google.com` или `drive.google.com`). Ни к каким другим сайтам,
+  без фоновой работы и аналитики.
 
 [Политика конфиденциальности](PRIVACY.md).
 
@@ -94,11 +119,11 @@ npm test
 
 ## English
 
-Cherdak is a shop that pays for ChatGPT, Claude, Grok/X and Cursor subscriptions on the
+Cherdak is a shop that pays for ChatGPT, Claude, Gemini, Grok/X and Cursor subscriptions on the
 buyer's own account. To do that it needs the account's login data (session cookies),
 which buyers used to dig out of DevTools by hand. This extension copies exactly those
 values from the open service tab to the clipboard in one click, in the format the shop
-accepts. It runs only on click, reads only `chatgpt.com`, `chat.openai.com`, `claude.ai`
-and `grok.com` data, stores nothing and sends nothing anywhere; its only request is the
+accepts. It runs only on click, reads only `chatgpt.com`, `chat.openai.com`, `claude.ai`,
+`grok.com`, `gemini.google.com` and `google.com` data, stores nothing and sends nothing anywhere; its only request is the
 ChatGPT tab reading its own `/api/auth/session` for the full session or account ID.
 Licensed under MIT; bundled fonts under SIL OFL 1.1.

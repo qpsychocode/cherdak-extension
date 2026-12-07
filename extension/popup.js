@@ -92,7 +92,7 @@ const PROBLEMS = {
 function setNote(problem) {
   const note = $("note");
   // Пока копировать нечего, шаги «вставь в заказ» ни к чему: их показывает только удачное копирование.
-  if (problem) { $("next").hidden = true; $("fine").hidden = false; }
+  if (problem) { $("next").hidden = true; $("fine").hidden = false; if ($("demo") && service?.demo) $("demo").hidden = false; }
   if (!problem) { note.hidden = true; return; }
   const [title, text] = (PROBLEMS[problem] ?? PROBLEMS.error)(service);
   const parts = [node("b", {}, title), text];
@@ -110,6 +110,19 @@ function renderActions() {
   }, icon("copy"), action.label)));
 }
 
+function setDemo(src, label) {
+  const demo = $("demo");
+  if (!demo) return;
+  demo.open = false;
+  if (!src) {
+    demo.hidden = true;
+    return;
+  }
+  demo.hidden = false;
+  $("demoLabel").textContent = label;
+  if ($("demoImg").getAttribute("src") !== src) $("demoImg").setAttribute("src", src);
+}
+
 function showPicker() {
   document.body.dataset.service = "none";
   $("title").textContent = "Открой сервис";
@@ -119,6 +132,7 @@ function showPicker() {
     class: "btn btn-ghost btn-block btn-site", type: "button", data: { open: svc.url }
   }, node("span", {}, svc.name), node("small", {}, svc.site))));
   $("next").hidden = true;
+  setDemo(SERVICES.chatgpt.demo, "Пример: как скопировать в ChatGPT");
 }
 
 function showService() {
@@ -130,6 +144,7 @@ function showService() {
   // До копирования — обещание «читаю только по нажатию»; после — что делать со скопированным.
   $("next").hidden = true;
   $("fine").hidden = false;
+  setDemo(service.demo, `Пример: как скопировать в ${service.name}`);
 }
 
 function reprint() {
@@ -170,6 +185,7 @@ async function run(actionId, button) {
   $("stamp").hidden = false;
   $("next").hidden = false;
   $("fine").hidden = true;
+  if ($("demo")) $("demo").hidden = true;
 }
 
 document.addEventListener("click", (event) => {

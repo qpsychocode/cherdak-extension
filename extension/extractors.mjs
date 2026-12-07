@@ -87,6 +87,7 @@ export const SERVICES = {
     site: "chatgpt.com",
     url: "https://chatgpt.com/",
     cookieDomains: ["chatgpt.com", "chat.openai.com"],
+    demo: "demos/chatgpt.gif",
     lead: "Скопирую сессию целиком, ID аккаунта или все куки.",
     loginHint: "Войди на chatgpt.com в аккаунт, на который оформляешь подписку, и нажми ещё раз.",
     actions: [
@@ -101,11 +102,24 @@ export const SERVICES = {
     site: "claude.ai",
     url: "https://claude.ai/",
     cookieDomains: ["claude.ai"],
+    demo: "demos/claude.gif",
     lead: "Скопирую то, что просит заказ.",
     loginHint: "Войди на claude.ai в аккаунт, на который оформляешь подписку, и нажми ещё раз.",
     actions: [
       { id: "key", label: "Скопировать sessionKey", needs: "cookies", pack: packClaudeKey },
       { id: "org", label: "Скопировать Organization ID", needs: "cookies", pack: packClaudeOrg },
+      { id: "all", label: "Скопировать все куки", needs: "list", pack: packAllCookies }
+    ]
+  },
+  gemini: {
+    id: "gemini",
+    name: "Gemini",
+    site: "gemini.google.com",
+    url: "https://gemini.google.com/",
+    cookieDomains: ["gemini.google.com", "google.com"],
+    lead: "Скопирую все куки Gemini в один клик.",
+    loginHint: "Войди на gemini.google.com в Google-аккаунт, на который оформляешь подписку, и нажми ещё раз.",
+    actions: [
       { id: "all", label: "Скопировать все куки", needs: "list", pack: packAllCookies }
     ]
   },
@@ -115,6 +129,7 @@ export const SERVICES = {
     site: "grok.com",
     url: "https://grok.com/",
     cookieDomains: ["grok.com"],
+    demo: "demos/grok.gif",
     lead: "Подписка X, Grok и Cursor включается на grok.com — данные беру оттуда.",
     loginHint: "Войди на grok.com тем же аккаунтом, что в X и Cursor, и нажми ещё раз.",
     actions: [
@@ -124,12 +139,14 @@ export const SERVICES = {
   }
 };
 
-// Домен активной вкладки → сервис. На x.com и cursor.com данные берутся с grok.com.
+// Домен активной вкладки → сервис. На x.com и cursor.com данные берутся с grok.com;
+// на bard.google.com — с gemini.google.com и google.com.
 export function serviceForHost(host) {
   const h = String(host || "").toLowerCase().replace(/^www\./, "");
   const is = (d) => h === d || h.endsWith(`.${d}`);
   if (is("chatgpt.com") || is("chat.openai.com")) return SERVICES.chatgpt;
   if (is("claude.ai")) return SERVICES.claude;
+  if (is("gemini.google.com") || is("bard.google.com")) return SERVICES.gemini;
   if (is("grok.com") || is("x.com") || is("twitter.com") || is("cursor.com") || is("cursor.sh")) return SERVICES.grok;
   return null;
 }

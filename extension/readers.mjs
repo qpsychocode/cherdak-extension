@@ -6,6 +6,27 @@ export async function readChatGptSessionInTab() {
   return response.ok ? response.text() : null;
 }
 
+function deduplicateCookies(cookies) {
+  const seen = new Set();
+  const result = [];
+  for (const cookie of cookies) {
+    const key = JSON.stringify([
+      cookie.storeId ?? "",
+      cookie.domain ?? "",
+      cookie.path ?? "",
+      cookie.name ?? "",
+      Boolean(cookie.hostOnly),
+      Boolean(cookie.secure),
+      cookie.partitionKey?.topLevelSite ?? "",
+      Boolean(cookie.partitionKey?.hasCrossSiteAncestor)
+    ]);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(cookie);
+  }
+  return result;
+}
+
 export async function readServiceCookies(api, tabId, domains, all) {
   const stores = await api.getAllCookieStores();
   const storeId = stores.find((store) => store.tabIds.includes(tabId))?.id;
@@ -21,5 +42,5 @@ export async function readServiceCookies(api, tabId, domains, all) {
       return api.getAll({ domain, storeId });
     }
   }));
-  return lists.flat();
+  return deduplicateCookies(lists.flat());
 }

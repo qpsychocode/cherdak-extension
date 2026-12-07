@@ -25,7 +25,17 @@ test("manifest: MV3, все файлы на месте, пределы Chrome We
 
 test("manifest: минимальные разрешения, без фона и <all_urls>", () => {
   assert.deepEqual([...manifest.permissions].sort(), ["activeTab", "cookies", "scripting"]);
-  assert.deepEqual([...manifest.host_permissions].sort(), ["https://chat.openai.com/*", "https://chatgpt.com/*", "https://claude.ai/*", "https://grok.com/*"]);
+  assert.deepEqual([...manifest.host_permissions].sort(), [
+    "*://gemini.google.com/*",
+    "*://google.com/*",
+    "https://chat.openai.com/*",
+    "https://chatgpt.com/*",
+    "https://claude.ai/*",
+    "https://grok.com/*"
+  ]);
+  for (const pattern of manifest.host_permissions) {
+    assert.ok(!pattern.includes("<all_urls>") && !pattern.includes("*.") , `слишком широкое разрешение: ${pattern}`);
+  }
   assert.equal(manifest.background, undefined);
   assert.equal(manifest.content_scripts, undefined);
 });
@@ -46,11 +56,15 @@ test("кнопки: у каждого сервиса свои, у каждой �
   assert.deepEqual(labels, {
     chatgpt: ["Скопировать сессию", "Скопировать ID аккаунта", "Скопировать все куки"],
     claude: ["Скопировать sessionKey", "Скопировать Organization ID", "Скопировать все куки"],
+    gemini: ["Скопировать все куки"],
     grok: ["Скопировать токен входа", "Скопировать все куки"]
   });
-  for (const svc of Object.values(SERVICES)) for (const action of svc.actions) {
-    assert.equal(typeof action.pack, "function");
-    assert.ok(["cookies", "list", "session"].includes(action.needs));
+  for (const svc of Object.values(SERVICES)) {
+    if (svc.demo) assert.ok(existsSync(new URL(`../extension/${svc.demo}`, import.meta.url)), `нет демо ${svc.demo}`);
+    for (const action of svc.actions) {
+      assert.equal(typeof action.pack, "function");
+      assert.ok(["cookies", "list", "session"].includes(action.needs));
+    }
   }
 });
 
@@ -124,11 +138,40 @@ test("Grok/X/Cursor: токен sso и все куки grok.com", () => {
   assert.deepEqual(all.map((c) => c.name), ["sso", "x"]);
 });
 
+test("Gemini: выгрузка кук gemini.google.com и .google.com без дублей", async () => {
+  const osid = { name: "__Secure-OSID", value: "osid-1", domain: "gemini.google.com", path: "/", hostOnly: true, secure: true, storeId: "1" };
+  const psid = { name: "__Secure-1PSID", value: "psid-1", domain: ".google.com", path: "/", hostOnly: false, secure: true, storeId: "1" };
+  const sid = { name: "SID", value: "sid-1", domain: ".google.com", path: "/", hostOnly: false, secure: false, storeId: "1" };
+  const partitioned = { ...psid, value: "psid-part", partitionKey: { topLevelSite: "https://gemini.google.com", hasCrossSiteAncestor: false } };
+  const calls = [];
+  const api = {
+    getAllCookieStores: async () => [{ id: "1", tabIds: [7] }],
+    getAll: async (options) => {
+      calls.push(options);
+      if (options.domain === "gemini.google.com") return [osid];
+      // В Chrome запрос domain: "google.com" также возвращает куки поддомена gemini.google.com.
+      if (options.domain === "google.com") return [{ ...osid }, psid, sid, partitioned];
+      return [];
+    }
+  };
+  const exported = await readServiceCookies(api, 7, SERVICES.gemini.cookieDomains, true);
+  assert.deepEqual(calls, [
+    { domain: "gemini.google.com", storeId: "1", partitionKey: {} },
+    { domain: "google.com", storeId: "1", partitionKey: {} }
+  ]);
+  const packed = packAllCookies({ list: exported });
+  assert.equal(packed.ok, true);
+  assert.deepEqual(packed.preview, { label: "Все куки", value: "4 шт." });
+  assert.deepEqual(JSON.parse(packed.payload), [osid, psid, sid, partitioned]);
+  assert.equal(packAllCookies({ list: [] }).ok, false);
+});
+
 test("сервис по адресу вкладки", () => {
   const id = (host) => serviceForHost(host)?.id ?? null;
   assert.equal(id("chatgpt.com"), "chatgpt");
   assert.equal(id("chat.openai.com"), "chatgpt");
   assert.equal(id("claude.ai"), "claude");
+  for (const host of ["gemini.google.com", "www.gemini.google.com", "bard.google.com"]) assert.equal(id(host), "gemini");
   for (const host of ["grok.com", "x.com", "twitter.com", "www.cursor.com", "authenticator.cursor.sh"]) assert.equal(id(host), "grok");
-  for (const host of ["example.com", "notclaude.ai", "evilchatgpt.com", null]) assert.equal(id(host), null);
+  for (const host of ["example.com", "notclaude.ai", "evilchatgpt.com", "google.com", "www.google.com", "mail.google.com", "accounts.google.com", "aistudio.google.com", "notgemini.google.com", null]) assert.equal(id(host), null);
 });
