@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Cherdak",
-  "short_name": "Cherdak",
-  "version": "1.4.0",
+  "name": "Чердак — данные для подписки",
+  "short_name": "Чердак",
+  "version": "1.4.1",
   "description": "Копирует данные входа твоего аккаунта ChatGPT, Claude, Gemini, Grok, X или Cursor для заказа в Чердаке. Никуда их не отправляет.",
   "icons": {
     "16": "icons/icon-16.png",
