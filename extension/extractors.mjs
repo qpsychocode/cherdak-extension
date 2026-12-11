@@ -35,12 +35,18 @@ function readSessionJson(session) {
   }
 }
 
+function withAccountPreview(result, user) {
+  const email = typeof user.email === "string" ? user.email.trim() : "";
+  result.preview.accountEmail = /^[^\s@\p{C}]+@[^\s@\p{C}]+$/u.test(email) ? email : null;
+  return result;
+}
+
 export function packChatGpt({ session } = {}) {
   const data = readSessionJson(session);
   if (!data?.user || data.error || ![data.accessToken, data.sessionToken].some((value) => typeof value === "string" && value.trim())) {
     return missing();
   }
-  return done(session, "Сессия", "JSON целиком");
+  return withAccountPreview(done(session, "Сессия", "JSON целиком"), data.user);
 }
 
 // ChatGPT, ID аккаунта: "account":{"id":…} со страницы сессии, 36 символов. Не user-… —
@@ -50,7 +56,7 @@ export function packChatGptAccountId({ session } = {}) {
   if (!data?.user || data.error) return missing();
   const id = data.account?.id;
   if (typeof id !== "string" || !UUID.test(id)) return missing("noAccountId");
-  return done(id, "ID аккаунта");
+  return withAccountPreview(done(id, "ID аккаунта"), data.user);
 }
 
 // Claude, sessionKey: голый ключ sk-ant-sid… (apps/api/src/claude.mjs parseClaudeCookies).

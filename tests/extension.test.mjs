@@ -82,6 +82,18 @@ test("ChatGPT: копируется исходный JSON целиком; отд
   assert.equal(packChatGptAccountId({ session: '{"user":{},"account":{"id":"user-abc"}}' }).reason, "noAccountId");
 });
 
+test("почта в подтверждении относится к текущему аккаунту и не меняет текст для буфера", () => {
+  for (const email of ["first@example.test", "alias@privaterelay.appleid.com", undefined, " "]) {
+    const session = JSON.stringify({ user: { email }, account: { id: ORG }, accessToken: "fixture" }, null, 2);
+    for (const [pack, payload] of [[packChatGpt, session], [packChatGptAccountId, ORG]]) {
+      const result = pack({ session });
+      assert.equal(result.preview.accountEmail, email?.trim() || null);
+      assert.equal(result.payload, payload);
+    }
+  }
+  assert.equal("accountEmail" in packAllCookies({ list: [{ name: "fixture" }] }).preview, false);
+});
+
 test("чтение сессии запрашивает ответ без преобразования и только из вкладки ChatGPT", async (t) => {
   const text = '{"user":{},"accessToken":"fixture"}\n';
   t.mock.method(globalThis, "fetch", async (url, options) => {

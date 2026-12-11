@@ -161,6 +161,10 @@ async function run(actionId, button) {
   buttons.forEach((b) => { b.disabled = true; });
   setNote(null);
   $("stamp").hidden = true;
+  $("copied").hidden = true;
+  const accountCheck = $("accountCheck");
+  accountCheck.hidden = true;
+  accountCheck.replaceChildren();
 
   let res;
   try {
@@ -182,6 +186,14 @@ async function run(actionId, button) {
   doneButton.replaceChildren(icon("check"), "Скопировано");
   $("copied").replaceChildren(node("span", {}, res.preview.label), node("b", {}, res.preview.value));
   $("copied").hidden = false;
+  if ("accountEmail" in res.preview) {
+    if (res.preview.accountEmail) {
+      accountCheck.replaceChildren(node("span", {}, "Сверь почту"), node("b", { dir: "auto" }, res.preview.accountEmail));
+    } else {
+      accountCheck.textContent = "Почта не указана. Сверь аккаунт в профиле ChatGPT.";
+    }
+    accountCheck.hidden = false;
+  }
   $("stamp").hidden = false;
   $("next").hidden = false;
   $("fine").hidden = true;
