@@ -6,6 +6,77 @@ export async function readChatGptSessionInTab() {
   return response.ok ? response.text() : null;
 }
 
+export function readGoogleEmailInTab() {
+  const host = location.hostname.toLowerCase().replace(/^www\./, "");
+  const allowed = ["gemini.google.com", "bard.google.com", "one.google.com", "play.google.com", "payments.google.com"];
+  if (!allowed.some((d) => host === d || host.endsWith(`.${d}`))) return null;
+  const wiz = globalThis.WIZ_global_data;
+  const email = wiz && (wiz.oPEP7c || wiz.S06Grb);
+  return typeof email === "string" && email.includes("@") ? email.trim() : null;
+}
+
+export async function warmGoogleUrlsInTab(urls) {
+  const host = location.hostname.toLowerCase().replace(/^www\./, "");
+  const allowed = ["gemini.google.com", "bard.google.com", "one.google.com", "play.google.com", "payments.google.com"];
+  if (!allowed.some((d) => host === d || host.endsWith(`.${d}`))) return false;
+  await Promise.allSettled(urls.map((url) => fetch(url, { credentials: "include", mode: "no-cors", cache: "no-store" })));
+  return true;
+}
+
+const GOOGLE_SESSION_DOMAINS = ["google.com", "play.google.com", "payments.google.com", "one.google.com"];
+const GOOGLE_ONE_UNAVAILABLE_TEXT = [
+  "google one is not available for your google account",
+  "google one 暂不支持您的 google 账号",
+  "google one 尚未对您的 google 账号开放",
+  "g1_landing_page=60"
+];
+const GOOGLE_ONE_UNAVAILABLE_URLS = [
+  "drive.google.com/settings/storage",
+  "drive.google.com%2fsettings%2fstorage"
+];
+
+function extractGoogleEmail(html) {
+  const text = String(html || "");
+  const match = text.match(/"oPEP7c":"([^"@]+@[^"@]+)"/) || text.match(/oPEP7c"?\s*:\s*"([^"\\]+@[^"\\]+)"/);
+  return match ? match[1].trim() : "";
+}
+
+function isGoogleOneUnavailable(finalUrl, html) {
+  const lowerUrl = String(finalUrl || "").toLowerCase();
+  if (GOOGLE_ONE_UNAVAILABLE_URLS.some((m) => lowerUrl.includes(m))) return true;
+  const lowerHtml = String(html || "").toLowerCase();
+  return GOOGLE_ONE_UNAVAILABLE_TEXT.some((m) => lowerUrl.includes(m) || lowerHtml.includes(m));
+}
+
+function googleUrlsFor(authuser) {
+  const u = Number.isInteger(authuser) && authuser > 0 ? authuser : 0;
+  return {
+    one: u > 0 ? `https://one.google.com/u/${u}/plans?hl=en` : "https://one.google.com/plans?hl=en",
+    play: u > 0 ? `https://play.google.com/store/account/subscriptions?hl=en&authuser=${u}` : "https://play.google.com/store/account/subscriptions?hl=en",
+    payments: `https://payments.google.com/gp/w/u/${u}/home/settings`
+  };
+}
+
+async function fetchGooglePage(fetchImpl, url, timeoutMs = 4000) {
+  const controller = typeof AbortController === "function" ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    const response = await fetchImpl(url, {
+      credentials: "include",
+      cache: "no-store",
+      redirect: "follow",
+      ...(controller ? { signal: controller.signal } : {})
+    });
+    const finalUrl = String(response.url || url);
+    const body = response.ok ? await response.text() : "";
+    return { ok: response.ok, url: finalUrl, body };
+  } catch {
+    return { ok: false, url: "", body: "" };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 function deduplicateCookies(cookies) {
   const seen = new Set();
   const result = [];
@@ -43,4 +114,79 @@ export async function readServiceCookies(api, tabId, domains, all) {
     }
   }));
   return deduplicateCookies(lists.flat());
+}
+
+export async function readGoogleSession(cookiesApi, tab, {
+  fetchImpl = globalThis.fetch,
+  executeScript = null,
+  extensionVersion = "",
+  userAgent = "",
+  now = Date.now
+} = {}) {
+  const tabId = tab?.id;
+  const initialCookies = await readServiceCookies(cookiesApi, tabId, GOOGLE_SESSION_DOMAINS, true);
+
+  let authuser = 0;
+  const urlMatch = String(tab?.url || "").match(/\/u\/(\d+)(?:\/|\?|$)/);
+  if (urlMatch) {
+    authuser = Number(urlMatch[1]);
+  } else {
+    const activeCookie = initialCookies.find((c) => c.name === "PLAY_ACTIVE_ACCOUNT");
+    const cookieMatch = String(activeCookie?.value || "").match(/authuser-(\d+)/);
+    if (cookieMatch) authuser = Number(cookieMatch[1]);
+  }
+
+  const urls = googleUrlsFor(authuser);
+  let tabEmail = "";
+  if (executeScript && Number.isInteger(tabId)) {
+    try {
+      const [res] = await executeScript({ target: { tabId }, world: "MAIN", func: readGoogleEmailInTab });
+      tabEmail = typeof res?.result === "string" ? res.result.trim() : "";
+    } catch {
+      tabEmail = "";
+    }
+  }
+
+  let oneEmail = "";
+  let playEmail = "";
+  let googleOneUnavailable = false;
+
+  if (tab?.incognito) {
+    // In incognito mode, popup fetch uses the regular cookie store; warm inside the incognito tab instead.
+    if (executeScript && Number.isInteger(tabId)) {
+      try {
+        await executeScript({
+          target: { tabId },
+          world: "MAIN",
+          func: warmGoogleUrlsInTab,
+          args: [[urls.one, urls.play, urls.payments]]
+        });
+      } catch {
+        // Best-effort warming; cookies read below will still reflect the incognito store.
+      }
+    }
+  } else {
+    const [oneRes, playRes] = await Promise.all([
+      fetchGooglePage(fetchImpl, urls.one),
+      fetchGooglePage(fetchImpl, urls.play),
+      fetchGooglePage(fetchImpl, urls.payments)
+    ]);
+    googleOneUnavailable = isGoogleOneUnavailable(oneRes.url, oneRes.body);
+    if (!oneRes.url.includes("accounts.google.com")) oneEmail = extractGoogleEmail(oneRes.body);
+    if (!playRes.url.includes("accounts.google.com")) playEmail = extractGoogleEmail(playRes.body);
+  }
+
+  const cookies = await readServiceCookies(cookiesApi, tabId, GOOGLE_SESSION_DOMAINS, true);
+  const nowMs = now();
+  return {
+    cookies,
+    email: tabEmail || playEmail || oneEmail || "",
+    sessionEmail: oneEmail || playEmail || tabEmail || "",
+    authuser,
+    googleOneUnavailable,
+    extensionVersion,
+    userAgent,
+    capturedAt: new Date(nowMs).toISOString(),
+    nowMs
+  };
 }

@@ -28,7 +28,7 @@
 Расширение копирует их в буфер обмена по одному нажатию. Открой сайт нужного сервиса, нажми на значок Чердака и выбери то, что просит заказ:
 • ChatGPT — сессия целиком, ID аккаунта или все куки;
 • Claude — sessionKey, Organization ID или все куки;
-• Gemini — все куки;
+• Gemini — сессия целиком или все куки;
 • Grok (единая подписка с X и Cursor) — токен входа или все куки.
 
 После копирования вставь данные в свой заказ на сайте или в боте @cherdax_bot.
@@ -58,7 +58,7 @@
 - **cookies:**
 
 ```
-Данные входа (__Secure-next-auth.session-token на chatgpt.com, sessionKey на claude.ai, sso на grok.com, куки сессии Google на gemini.google.com и .google.com) хранятся в куки с пометкой httpOnly — страница их не видит. Расширение читает куки только этих сайтов и только когда пользователь нажал кнопку «Скопировать…», и кладёт результат в его буфер обмена.
+Данные входа (__Secure-next-auth.session-token на chatgpt.com, sessionKey на claude.ai, sso на grok.com, куки сессии Google на google.com, play.google.com, payments.google.com и one.google.com) хранятся в куки с пометкой httpOnly — страница их не видит. Расширение читает куки только этих сайтов и только когда пользователь нажал кнопку «Скопировать…», и кладёт результат в его буфер обмена.
 ```
 
 - **activeTab:**
@@ -76,7 +76,7 @@
 - **Разрешения на хосты:**
 
 ```
-chatgpt.com, chat.openai.com, claude.ai, grok.com, gemini.google.com, google.com — сайты, данные входа которых копирует расширение (google.com нужен для родительских кук .google.com, без доступа к другим поддоменам Google). Других сайтов расширение не касается.
+chatgpt.com, chat.openai.com, claude.ai, grok.com, gemini.google.com, google.com, one.google.com, payments.google.com, play.google.com — сайты, данные входа которых копирует расширение (без wildcard *.google.com и без доступа к Gmail/Drive). Других сайтов расширение не касается.
 ```
 
 - **Удалённый код:** «Нет, я не использую удалённый код».

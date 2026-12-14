@@ -2,9 +2,10 @@
 // который подаёт каждый результат прямо в парсеры его бэкенда.
 //
 // У каждого сервиса — свои кнопки (actions). Кнопка получает то, что прочитал попап:
-//   cookies — куки, которые браузер отправляет при открытии главной страницы сервиса,
-//   list    — все куки разрешённых доменов сервиса,
-//   session — исходный текст страницы сессии ChatGPT (/api/auth/session).
+//   cookies       — куки, которые браузер отправляет при открытии главной страницы сервиса,
+//   list          — все куки разрешённых доменов сервиса,
+//   session       — исходный текст страницы сессии ChatGPT (/api/auth/session),
+//   googleSession — куки и метаданные Google-сессии для оформления подписки Gemini.
 // и возвращает { ok, payload, preview } или { ok: false, reason }: payload — ровно тот текст,
 // что ляжет в буфер обмена, preview — что показать вместо него (значение замаскировано).
 
@@ -79,6 +80,154 @@ export function packGrok({ cookies } = {}) {
   return sso?.value ? done(sso.value, "Токен входа") : missing();
 }
 
+const GOOGLE_NOISE_RE = /^(__utm|_ga$|_ga_|_gid$|_gcl_|_gat$|_gat_)/;
+const GOOGLE_NOISE_NAMES = new Set(["django_language", "cookies_accepted"]);
+const GOOGLE_REAUTH_COOKIES = new Set(["__Secure-1PSIDRTS", "__Secure-3PSIDRTS"]);
+const FOUR_HUNDRED_DAYS_SEC = 400 * 86400;
+
+function googleScopeOf(domain) {
+  const host = String(domain || "").replace(/^\./, "").toLowerCase();
+  if (host === "google.com") return "global";
+  if (host === "play.google.com") return "play";
+  if (host === "payments.google.com") return "payments";
+  if (host === "one.google.com") return "one";
+  return "other";
+}
+
+function isGoogleNoise(cookie) {
+  return GOOGLE_NOISE_RE.test(cookie.name) || GOOGLE_NOISE_NAMES.has(cookie.name);
+}
+
+function normalizeGoogleCookie(cookie) {
+  const session = cookie.session === true || cookie.expirationDate === undefined;
+  return {
+    name: cookie.name,
+    value: cookie.value,
+    domain: cookie.domain,
+    path: cookie.path || "/",
+    secure: cookie.secure === true,
+    httpOnly: cookie.httpOnly === true,
+    session,
+    expires: session ? -1 : Math.round(cookie.expirationDate),
+    sameSite: cookie.sameSite || "unspecified",
+    scope: googleScopeOf(cookie.domain)
+  };
+}
+
+function googleHostHeader(list, scope) {
+  const map = new Map();
+  for (const cookie of list) {
+    if (cookie.scope !== scope || isGoogleNoise(cookie)) continue;
+    const prev = map.get(cookie.name);
+    if (!prev || (cookie.path === "/" && prev.path !== "/")) map.set(cookie.name, cookie);
+  }
+  return [...map.values()].map((c) => `${c.name}=${c.value}`).join("; ");
+}
+
+function parseGoogleAuthuser(rawAuthuser, list) {
+  if (Number.isInteger(rawAuthuser) && rawAuthuser >= 0) return rawAuthuser;
+  for (const c of list) {
+    if (c.name === "PLAY_ACTIVE_ACCOUNT") {
+      const m = String(c.value || "").match(/authuser-(\d+)/);
+      if (m) return Number(m[1]);
+    }
+  }
+  return 0;
+}
+
+// Gemini: структурированный google-session/v1 JSON (куки google.com, play/payments/one.google.com,
+// заголовки по хостам, почта аккаунта, индекс authuser и флаги свежести сессии).
+export function packGeminiSession({ googleSession } = {}) {
+  if (!googleSession) return missing();
+  if (googleSession.googleOneUnavailable) return missing("googleOneUnavailable");
+
+  const rawList = Array.isArray(googleSession.cookies) ? googleSession.cookies : [];
+  const byKey = new Map();
+  for (const c of rawList) {
+    const scope = googleScopeOf(c.domain);
+    if (scope === "other" || isGoogleNoise(c)) continue;
+    const norm = normalizeGoogleCookie(c);
+    byKey.set(`${norm.domain}\n${norm.path}\n${norm.name}`, norm);
+  }
+  const list = [...byKey.values()].sort((a, b) =>
+    `${a.domain}\n${a.path}\n${a.name}`.localeCompare(`${b.domain}\n${b.path}\n${b.name}`)
+  );
+
+  const hasPsid = list.some((c) => c.scope === "global" && (c.name === "__Secure-1PSID" || c.name === "__Secure-3PSID") && c.value);
+  if (!hasPsid) return missing("notLoggedIn");
+
+  const nowMs = Number.isFinite(googleSession.nowMs) ? googleSession.nowMs : Date.now();
+  const nowSec = Math.floor(nowMs / 1000);
+  const reauthCutoffMs = nowMs + 2 * 60 * 1000;
+
+  const globalSid = list.find((c) => c.scope === "global" && c.name === "SID")
+    || list.find((c) => c.scope === "global" && c.name === "__Secure-1PSID")
+    || null;
+  const globalSidVal = globalSid?.value || "";
+
+  const playOsid = list.find((c) => c.scope === "play" && c.name === "OSID") || null;
+  const playOsidVal = playOsid?.value || "";
+  const playOlder = Boolean(
+    playOsid && globalSid && Number.isFinite(playOsid.expires) && Number.isFinite(globalSid.expires)
+    && playOsid.expires > 0 && globalSid.expires > 0 && playOsid.expires < globalSid.expires - 60
+  );
+  const osidStale = Boolean(
+    playOlder || (globalSidVal.startsWith("g.a000") && playOsidVal.startsWith("g.a000") && globalSidVal.slice(0, 10) !== playOsidVal.slice(0, 10))
+  );
+
+  const paymentsOsidVal = list.find((c) => c.scope === "payments" && c.name === "__Secure-OSID")?.value
+    || list.find((c) => c.scope === "payments" && c.name === "OSID")?.value || "";
+  const paymentsOsidStale = Boolean(
+    globalSidVal.startsWith("g.a000") && paymentsOsidVal.startsWith("g.a000") && globalSidVal.slice(0, 10) !== paymentsOsidVal.slice(0, 10)
+  );
+
+  let sidAgeSeconds = null;
+  if (globalSid && Number.isFinite(globalSid.expires) && globalSid.expires > 0) {
+    const age = nowSec - (globalSid.expires - FOUR_HUNDRED_DAYS_SEC);
+    if (age >= -300 && age <= FOUR_HUNDRED_DAYS_SEC) sidAgeSeconds = Math.max(0, age);
+  }
+
+  const hasReauthToken = list.some((c) =>
+    GOOGLE_REAUTH_COOKIES.has(c.name) && (c.session || c.expires < 0 || c.expires * 1000 > reauthCutoffMs)
+  );
+
+  const email = String(googleSession.email || googleSession.sessionEmail || "").trim();
+  const sessionEmail = String(googleSession.sessionEmail || "").trim();
+  const accountMismatch = Boolean(email && sessionEmail && email.toLowerCase() !== sessionEmail.toLowerCase());
+  if (accountMismatch) return missing("accountMismatch");
+
+  const authuser = parseGoogleAuthuser(googleSession.authuser, list);
+  const globalHeader = googleHostHeader(list, "global");
+  const byHost = {};
+  const playHeader = googleHostHeader(list, "play");
+  const paymentsHeader = googleHostHeader(list, "payments");
+  const oneHeader = googleHostHeader(list, "one");
+  if (playHeader) byHost["play.google.com"] = playHeader;
+  if (paymentsHeader) byHost["payments.google.com"] = paymentsHeader;
+  if (oneHeader) byHost["one.google.com"] = oneHeader;
+
+  const payload = {
+    provider: "google",
+    format: "google-session/v1",
+    extension_version: String(googleSession.extensionVersion || ""),
+    email,
+    session_email: sessionEmail,
+    account_mismatch: false,
+    has_reauth_token: hasReauthToken,
+    sid_age_seconds: sidAgeSeconds,
+    osid_stale: osidStale,
+    payments_osid_stale: paymentsOsidStale,
+    authuser,
+    cookie: globalHeader,
+    by_host: byHost,
+    cookies: list,
+    user_agent: String(googleSession.userAgent || ""),
+    captured_at: String(googleSession.capturedAt || new Date(nowMs).toISOString())
+  };
+
+  return withAccountPreview(done(JSON.stringify(payload, null, 2), "Сессия Gemini", `${list.length} кук`), { email });
+}
+
 // Показываем количество, а в буфер идут все записи именно в том виде, в котором их выдал Chrome.
 export function packAllCookies({ list } = {}) {
   if (!list?.length) return missing();
@@ -122,10 +271,11 @@ export const SERVICES = {
     name: "Gemini",
     site: "gemini.google.com",
     url: "https://gemini.google.com/",
-    cookieDomains: ["gemini.google.com", "google.com"],
-    lead: "Скопирую все куки Gemini в один клик.",
-    loginHint: "Войди на gemini.google.com в Google-аккаунт, на который оформляешь подписку, и нажми ещё раз.",
+    cookieDomains: ["gemini.google.com", "google.com", "play.google.com", "payments.google.com", "one.google.com"],
+    lead: "Скопирую сессию Gemini для заказа или все куки.",
+    loginHint: "Войди в Google-аккаунт на gemini.google.com (или play.google.com) и нажми ещё раз.",
     actions: [
+      { id: "session", label: "Скопировать сессию", needs: "googleSession", pack: packGeminiSession },
       { id: "all", label: "Скопировать все куки", needs: "list", pack: packAllCookies }
     ]
   },
@@ -146,13 +296,15 @@ export const SERVICES = {
 };
 
 // Домен активной вкладки → сервис. На x.com и cursor.com данные берутся с grok.com;
-// на bard.google.com — с gemini.google.com и google.com.
+// на gemini/one/play/payments.google.com — сессия и куки Google для Gemini.
 export function serviceForHost(host) {
   const h = String(host || "").toLowerCase().replace(/^www\./, "");
   const is = (d) => h === d || h.endsWith(`.${d}`);
   if (is("chatgpt.com") || is("chat.openai.com")) return SERVICES.chatgpt;
   if (is("claude.ai")) return SERVICES.claude;
-  if (is("gemini.google.com") || is("bard.google.com")) return SERVICES.gemini;
+  if (is("gemini.google.com") || is("bard.google.com") || is("one.google.com") || is("play.google.com") || is("payments.google.com")) {
+    return SERVICES.gemini;
+  }
   if (is("grok.com") || is("x.com") || is("twitter.com") || is("cursor.com") || is("cursor.sh")) return SERVICES.grok;
   return null;
 }

@@ -4,8 +4,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 
-import { SERVICES, packAllCookies, packChatGpt, packChatGptAccountId, packClaudeKey, packClaudeOrg, packGrok, serviceForHost } from "../extension/extractors.mjs";
-import { readChatGptSessionInTab, readServiceCookies } from "../extension/readers.mjs";
+import { SERVICES, packAllCookies, packChatGpt, packChatGptAccountId, packClaudeKey, packClaudeOrg, packGeminiSession, packGrok, serviceForHost } from "../extension/extractors.mjs";
+import { readChatGptSessionInTab, readGoogleEmailInTab, readGoogleSession, readServiceCookies } from "../extension/readers.mjs";
 
 const read = (path) => readFileSync(new URL(`../extension/${path}`, import.meta.url), "utf8");
 const manifest = JSON.parse(read("manifest.json"));
@@ -28,6 +28,9 @@ test("manifest: минимальные разрешения, без фона и 
   assert.deepEqual([...manifest.host_permissions].sort(), [
     "*://gemini.google.com/*",
     "*://google.com/*",
+    "*://one.google.com/*",
+    "*://payments.google.com/*",
+    "*://play.google.com/*",
     "https://chat.openai.com/*",
     "https://chatgpt.com/*",
     "https://claude.ai/*",
@@ -40,11 +43,19 @@ test("manifest: минимальные разрешения, без фона и 
   assert.equal(manifest.content_scripts, undefined);
 });
 
-test("код: единственный запрос — страница сессии ChatGPT в его же вкладке; без инлайн-скриптов", () => {
+test("код: запросы только к сессии ChatGPT и страницам Google по нажатию; без инлайн-скриптов", () => {
   assert.ok(!/\bfetch\(|XMLHttpRequest|sendBeacon|WebSocket|EventSource|importScripts/.test(read("extractors.mjs")));
   const scripts = read("popup.js") + read("readers.mjs");
   assert.ok(!/XMLHttpRequest|sendBeacon|WebSocket|EventSource|importScripts/.test(scripts));
-  assert.deepEqual([...scripts.matchAll(/\bfetch\(([^,)]+)/g)].map((m) => m[1]), ['"/api/auth/session"'], "fetch только относительный адрес сессии");
+  const urlsInReaders = [...read("readers.mjs").matchAll(/https:\/\/[^\s"'`]+/g)]
+    .map((m) => m[0])
+    .filter((u) => u !== "https://${domain}/")
+    .map((u) => new URL(u.replace(/\$\{u\}/g, "0")).hostname);
+  for (const host of urlsInReaders) {
+    assert.ok(["chatgpt.com", "chat.openai.com", "one.google.com", "play.google.com", "payments.google.com"].includes(host), `неожиданный домен в readers.mjs: ${host}`);
+  }
+  assert.ok(!/\bfetch\(/.test(read("popup.js")), "fetch не должен вызываться напрямую из popup.js");
+  assert.ok(!/https?:\/\//.test(read("popup.js").replace(/http:\/\/www\.w3\.org\/2000\/svg/g, "")), "внешние URL в popup.js");
   const html = read("popup.html");
   assert.ok(!/<script(?![^>]*\bsrc=)[^>]*>/i.test(html));
   assert.ok(!/\son[a-z]+=/i.test(html));
@@ -56,14 +67,14 @@ test("кнопки: у каждого сервиса свои, у каждой �
   assert.deepEqual(labels, {
     chatgpt: ["Скопировать сессию", "Скопировать ID аккаунта", "Скопировать все куки"],
     claude: ["Скопировать sessionKey", "Скопировать Organization ID", "Скопировать все куки"],
-    gemini: ["Скопировать все куки"],
+    gemini: ["Скопировать сессию", "Скопировать все куки"],
     grok: ["Скопировать токен входа", "Скопировать все куки"]
   });
   for (const svc of Object.values(SERVICES)) {
     if (svc.demo) assert.ok(existsSync(new URL(`../extension/${svc.demo}`, import.meta.url)), `нет демо ${svc.demo}`);
     for (const action of svc.actions) {
       assert.equal(typeof action.pack, "function");
-      assert.ok(["cookies", "list", "session"].includes(action.needs));
+      assert.ok(["cookies", "list", "session", "googleSession"].includes(action.needs));
     }
   }
 });
@@ -150,7 +161,7 @@ test("Grok/X/Cursor: токен sso и все куки grok.com", () => {
   assert.deepEqual(all.map((c) => c.name), ["sso", "x"]);
 });
 
-test("Gemini: выгрузка кук gemini.google.com и .google.com без дублей", async () => {
+test("Gemini: выгрузка всех кук без дублей", async () => {
   const osid = { name: "__Secure-OSID", value: "osid-1", domain: "gemini.google.com", path: "/", hostOnly: true, secure: true, storeId: "1" };
   const psid = { name: "__Secure-1PSID", value: "psid-1", domain: ".google.com", path: "/", hostOnly: false, secure: true, storeId: "1" };
   const sid = { name: "SID", value: "sid-1", domain: ".google.com", path: "/", hostOnly: false, secure: false, storeId: "1" };
@@ -167,10 +178,7 @@ test("Gemini: выгрузка кук gemini.google.com и .google.com без д
     }
   };
   const exported = await readServiceCookies(api, 7, SERVICES.gemini.cookieDomains, true);
-  assert.deepEqual(calls, [
-    { domain: "gemini.google.com", storeId: "1", partitionKey: {} },
-    { domain: "google.com", storeId: "1", partitionKey: {} }
-  ]);
+  assert.deepEqual(calls.map((c) => c.domain), SERVICES.gemini.cookieDomains);
   const packed = packAllCookies({ list: exported });
   assert.equal(packed.ok, true);
   assert.deepEqual(packed.preview, { label: "Все куки", value: "4 шт." });
@@ -178,12 +186,112 @@ test("Gemini: выгрузка кук gemini.google.com и .google.com без д
   assert.equal(packAllCookies({ list: [] }).ok, false);
 });
 
+test("Gemini: упаковка сессии google-session/v1 (куки по хостам, почта, аудит, фильтр шума)", () => {
+  const nowSec = 1797250000;
+  const nowMs = nowSec * 1000;
+  const sidExp = nowSec + 400 * 86400 - 180;
+  const rawCookies = [
+    { name: "__Secure-1PSID", value: "g.a000AAAA1111psid", domain: ".google.com", path: "/", secure: true, httpOnly: true, session: false, expirationDate: sidExp, sameSite: "unspecified", storeId: "0" },
+    { name: "__Secure-1PSIDTS", value: "sidts-val", domain: ".google.com", path: "/", secure: true, httpOnly: true, session: false, expirationDate: sidExp, storeId: "0" },
+    { name: "__Secure-1PSIDRTS", value: "reauth-val", domain: ".google.com", path: "/", secure: true, httpOnly: true, session: false, expirationDate: nowSec + 600, storeId: "0" },
+    { name: "SID", value: "g.a000AAAA1111sid", domain: ".google.com", path: "/", secure: false, httpOnly: false, session: false, expirationDate: sidExp, storeId: "0" },
+    { name: "_ga", value: "GA1.2.noise", domain: ".google.com", path: "/", secure: false, httpOnly: false, session: false, expirationDate: sidExp, storeId: "0" },
+    { name: "OSID", value: "g.a000AAAA1111play", domain: "play.google.com", path: "/", secure: true, httpOnly: true, session: false, expirationDate: sidExp, storeId: "0" },
+    { name: "PLAY_ACTIVE_ACCOUNT", value: "authuser-1", domain: "play.google.com", path: "/", secure: true, httpOnly: false, session: true, storeId: "0" },
+    { name: "__Secure-OSID", value: "g.a000AAAA1111pay", domain: "payments.google.com", path: "/", secure: true, httpOnly: true, session: false, expirationDate: sidExp, storeId: "0" },
+    { name: "ONE_SID", value: "one-val", domain: "one.google.com", path: "/", secure: true, httpOnly: true, session: true, storeId: "0" },
+    { name: "IGNORED", value: "x", domain: "gemini.google.com", path: "/", secure: true, httpOnly: false, session: true, storeId: "0" }
+  ];
+
+  const res = packGeminiSession({
+    googleSession: {
+      cookies: rawCookies,
+      email: "user@gmail.com",
+      sessionEmail: "user@gmail.com",
+      extensionVersion: "1.5.0",
+      userAgent: "Mozilla/5.0 Test",
+      capturedAt: "2026-12-14T12:00:00.000Z",
+      nowMs
+    }
+  });
+  assert.equal(res.ok, true);
+  assert.equal(res.preview.accountEmail, "user@gmail.com");
+  const data = JSON.parse(res.payload);
+  assert.equal(data.provider, "google");
+  assert.equal(data.format, "google-session/v1");
+  assert.equal(data.extension_version, "1.5.0");
+  assert.equal(data.email, "user@gmail.com");
+  assert.equal(data.session_email, "user@gmail.com");
+  assert.equal(data.account_mismatch, false);
+  assert.equal(data.has_reauth_token, true);
+  assert.equal(data.sid_age_seconds, 180);
+  assert.equal(data.osid_stale, false);
+  assert.equal(data.payments_osid_stale, false);
+  assert.equal(data.authuser, 1);
+  assert.equal(data.user_agent, "Mozilla/5.0 Test");
+  assert.equal(data.captured_at, "2026-12-14T12:00:00.000Z");
+  assert.match(data.cookie, /__Secure-1PSID=g\.a000AAAA1111psid/);
+  assert.ok(!data.cookie.includes("_ga="));
+  assert.match(data.by_host["play.google.com"], /OSID=g\.a000AAAA1111play/);
+  assert.equal(data.by_host["payments.google.com"], "__Secure-OSID=g.a000AAAA1111pay");
+  assert.equal(data.by_host["one.google.com"], "ONE_SID=one-val");
+  assert.equal(data.cookies.length, 8);
+  assert.ok(data.cookies.every((c) => !("storeId" in c) && typeof c.expires === "number" && ["global", "play", "payments", "one"].includes(c.scope)));
+
+  assert.equal(packGeminiSession({ googleSession: { cookies: [] } }).reason, "notLoggedIn");
+  assert.equal(packGeminiSession({ googleSession: { cookies: rawCookies, googleOneUnavailable: true } }).reason, "googleOneUnavailable");
+  assert.equal(packGeminiSession({ googleSession: { cookies: rawCookies, email: "a@gmail.com", sessionEmail: "b@gmail.com" } }).reason, "accountMismatch");
+});
+
+test("Gemini: readGoogleSession прогревает one/play/payments, учитывает /u/N и не делает popup fetch в инкогнито", async () => {
+  const fetched = [];
+  const fetchImpl = async (url) => {
+    fetched.push(url);
+    if (url.includes("one.google.com")) return { ok: true, url, text: async () => '{"oPEP7c":"u1@gmail.com"}' };
+    if (url.includes("play.google.com")) return { ok: true, url, text: async () => '{"oPEP7c":"u1@gmail.com"}' };
+    return { ok: true, url, text: async () => "" };
+  };
+  const api = {
+    getAllCookieStores: async () => [{ id: "0", tabIds: [5] }, { id: "1", tabIds: [9] }],
+    getAll: async ({ domain }) => domain === "google.com"
+      ? [{ name: "__Secure-1PSID", value: "psid", domain: ".google.com", path: "/", secure: true, httpOnly: true, session: true, storeId: "0" }]
+      : []
+  };
+  const executed = [];
+  const executeScript = async (details) => {
+    executed.push(details);
+    return [{ result: details.func === readGoogleEmailInTab ? "u1@gmail.com" : true }];
+  };
+
+  const normal = await readGoogleSession(api, { id: 5, url: "https://gemini.google.com/u/1/app", incognito: false }, {
+    fetchImpl, executeScript, extensionVersion: "1.5.0", userAgent: "UA", now: () => 1797250000000
+  });
+  assert.equal(normal.authuser, 1);
+  assert.equal(normal.email, "u1@gmail.com");
+  assert.equal(normal.sessionEmail, "u1@gmail.com");
+  assert.equal(normal.googleOneUnavailable, false);
+  assert.deepEqual(fetched, [
+    "https://one.google.com/u/1/plans?hl=en",
+    "https://play.google.com/store/account/subscriptions?hl=en&authuser=1",
+    "https://payments.google.com/gp/w/u/1/home/settings"
+  ]);
+
+  fetched.length = 0;
+  executed.length = 0;
+  const incog = await readGoogleSession(api, { id: 9, url: "https://play.google.com/store/account/subscriptions", incognito: true }, {
+    fetchImpl, executeScript, extensionVersion: "1.5.0", userAgent: "UA", now: () => 1797250000000
+  });
+  assert.equal(fetched.length, 0, "в инкогнито popup fetch не должен трогать обычный профиль");
+  assert.equal(executed.length, 2);
+  assert.equal(incog.email, "u1@gmail.com");
+});
+
 test("сервис по адресу вкладки", () => {
   const id = (host) => serviceForHost(host)?.id ?? null;
   assert.equal(id("chatgpt.com"), "chatgpt");
   assert.equal(id("chat.openai.com"), "chatgpt");
   assert.equal(id("claude.ai"), "claude");
-  for (const host of ["gemini.google.com", "www.gemini.google.com", "bard.google.com"]) assert.equal(id(host), "gemini");
+  for (const host of ["gemini.google.com", "www.gemini.google.com", "bard.google.com", "one.google.com", "play.google.com", "payments.google.com"]) assert.equal(id(host), "gemini");
   for (const host of ["grok.com", "x.com", "twitter.com", "www.cursor.com", "authenticator.cursor.sh"]) assert.equal(id(host), "grok");
-  for (const host of ["example.com", "notclaude.ai", "evilchatgpt.com", "google.com", "www.google.com", "mail.google.com", "accounts.google.com", "aistudio.google.com", "notgemini.google.com", null]) assert.equal(id(host), null);
+  for (const host of ["example.com", "notclaude.ai", "evilchatgpt.com", "google.com", "www.google.com", "mail.google.com", "accounts.google.com", "drive.google.com", "aistudio.google.com", "notgemini.google.com", null]) assert.equal(id(host), null);
 });

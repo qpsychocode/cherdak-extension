@@ -1,5 +1,10 @@
 # Версии
 
+## 1.5.0
+
+- Для **Gemini** добавлена кнопка **«Скопировать сессию»** в формате `google-session/v1`: прогрев и сбор кук `google.com`, `play.google.com`, `payments.google.com`, `one.google.com`, заголовки `cookie` / `by_host`, определение почты (`Сверь почту`), `authuser`, `user_agent` и проверка доступности Google One и совпадения аккаунтов.
+- Расширение теперь определяет Gemini также на вкладках `play.google.com`, `one.google.com` и `payments.google.com`.
+
 ## 1.4.2
 
 - Сокращено описание в `manifest.json` и в карточке Chrome Web Store (убраны повторяющиеся перечисления сервисов и доменов через запятую по требованию модерации `Yellow Argon`).

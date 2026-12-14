@@ -58,7 +58,8 @@ ChatGPT, ключ `sessionKey` и Organization ID у Claude, куки Gemini, т
 | claude.ai | Скопировать sessionKey | ключ `sk-ant-sid…` |
 | | Скопировать Organization ID | выбранная организация (`lastActiveOrg`) |
 | | Скопировать все куки | полные записи куки claude.ai |
-| gemini.google.com | Скопировать все куки | полные записи куки Gemini (`gemini.google.com` и `.google.com`) |
+| gemini.google.com | Скопировать сессию | JSON сессии `google-session/v1` (куки `.google.com`, `play`, `payments`, `one.google.com`, почта и метаданные для автоактивации) |
+| | Скопировать все куки | полные записи куки Gemini |
 | grok.com, x.com, cursor.com | Скопировать токен входа | токен `sso` с grok.com: единая подписка X, Grok и Cursor включается там |
 | | Скопировать все куки | полные записи куки grok.com |
 
@@ -72,9 +73,9 @@ ChatGPT, ключ `sessionKey` и Organization ID у Claude, куки Gemini, т
   нужный сервис.
 - `scripting` — прочитать страницу сессии ChatGPT в его же вкладке для копирования сессии или ID аккаунта.
 - Доступ только к `chatgpt.com`, `chat.openai.com`, `claude.ai`, `grok.com`,
-  `gemini.google.com` и `google.com` (для общих кук входа `.google.com` без доступа
-  к поддоменам вроде `mail.google.com` или `drive.google.com`). Ни к каким другим сайтам,
-  без фоновой работы и аналитики.
+  `gemini.google.com`, `google.com`, `one.google.com`, `payments.google.com` и `play.google.com`
+  (без wildcard `*.google.com` и без доступа к `mail.google.com` или `drive.google.com`).
+  Ни к каким другим сайтам, без фоновой работы и аналитики.
 
 [Политика конфиденциальности](PRIVACY.md).
 

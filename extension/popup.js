@@ -1,10 +1,11 @@
 // Поповер. Сервис — по домену активной вкладки (activeTab). Каждая кнопка по нажатию читает
 // своё и кладёт готовый текст в буфер обмена:
 //   куки сайта сервиса — через chrome.cookies (они httpOnly, страница их не видит);
-//   сессия и ID аккаунта ChatGPT — страница chatgpt.com/api/auth/session в открытой вкладке ChatGPT.
+//   сессия и ID аккаунта ChatGPT — страница chatgpt.com/api/auth/session в открытой вкладке ChatGPT;
+//   сессия Gemini — куки Google (google.com, play/payments/one.google.com) и сверка почты аккаунта.
 // Больше никаких запросов: на свои или чужие серверы расширение ничего не отправляет.
 import { SERVICES, serviceForHost } from "./extractors.mjs";
-import { readChatGptSessionInTab, readServiceCookies } from "./readers.mjs";
+import { readChatGptSessionInTab, readGoogleSession, readServiceCookies } from "./readers.mjs";
 
 const $ = (id) => document.getElementById(id);
 let service = null;
@@ -53,6 +54,14 @@ async function readChatGptSession() {
 
 async function readFor(action) {
   if (action.needs === "session") return { session: await readChatGptSession() };
+  if (action.needs === "googleSession") {
+    const googleSession = await readGoogleSession(chrome.cookies, activeTab, {
+      executeScript: (details) => chrome.scripting.executeScript(details),
+      extensionVersion: chrome.runtime?.getManifest?.()?.version || "",
+      userAgent: navigator.userAgent || ""
+    });
+    return { googleSession };
+  }
   const all = action.needs === "list";
   const list = await readServiceCookies(chrome.cookies, activeTab?.id, service.cookieDomains, all);
   return all ? { list } : { cookies: cookieMap(list) };
@@ -85,6 +94,8 @@ const PROBLEMS = {
   notLoggedIn: (svc) => ["Вход не найден", svc.loginHint],
   noAccountId: () => ["ID аккаунта не нашёлся", "Обнови страницу ChatGPT и нажми ещё раз. Если не выйдет — пришли сессию."],
   noOrg: () => ["Organization ID не нашёлся", "Выбери нужную организацию в меню аккаунта Claude, обнови страницу и нажми ещё раз."],
+  googleOneUnavailable: () => ["Google One недоступен", "На этом Google-аккаунте нельзя оформить Google One и Gemini (например, учебный или рабочий аккаунт). Выбери другой аккаунт."],
+  accountMismatch: () => ["Не совпали Google-аккаунты", "В браузере открыто несколько Google-аккаунтов и активная сессия отличается от вкладки. Открой нужный аккаунт в отдельном профиле Chrome и нажми ещё раз."],
   noClipboard: () => ["Буфер обмена недоступен", "Нажми кнопку ещё раз — браузер мог не дать доступ с первого раза."],
   error: () => ["Не получилось прочитать", "Обнови страницу сервиса и нажми ещё раз."]
 };
@@ -190,7 +201,7 @@ async function run(actionId, button) {
     if (res.preview.accountEmail) {
       accountCheck.replaceChildren(node("span", {}, "Сверь почту"), node("b", { dir: "auto" }, res.preview.accountEmail));
     } else {
-      accountCheck.textContent = "Почта не указана. Сверь аккаунт в профиле ChatGPT.";
+      accountCheck.textContent = `Почта не указана. Сверь аккаунт в профиле ${service.name}.`;
     }
     accountCheck.hidden = false;
   }

@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Чердак — данные для подписки",
   "short_name": "Чердак",
-  "version": "1.4.2",
+  "version": "1.5.0",
   "description": "Копирует сессию и куки твоего аккаунта ИИ-сервиса для оформления подписки в Чердаке. Никуда их не отправляет.",
   "icons": {
     "16": "icons/icon-16.png",
@@ -27,6 +27,9 @@
     "https://claude.ai/*",
     "https://grok.com/*",
     "*://gemini.google.com/*",
-    "*://google.com/*"
+    "*://google.com/*",
+    "*://one.google.com/*",
+    "*://payments.google.com/*",
+    "*://play.google.com/*"
   ]
 }
