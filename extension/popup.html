@@ -18,9 +18,12 @@
     <header class="top">
       <span class="brand">
         <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><path class="mark-gable" fill-rule="evenodd" d="M14.2 3.4a2 2 0 0 1 3.6 0l11.7 23.3a2 2 0 0 1-1.8 2.9H4.3a2 2 0 0 1-1.8-2.9zM16 15.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11z"/><circle class="mark-window" cx="16" cy="21" r="4.4"/><path class="mark-frame" d="M16 16.6v8.8M11.6 21h8.8"/></svg>
-        Чердак
+        <span id="brandName">Чердак</span>
       </span>
-      <span class="top-tag">данные входа</span>
+      <div class="language" id="language" role="radiogroup" aria-label="Язык интерфейса">
+        <label lang="ru"><input type="radio" name="language" value="ru" aria-label="Русский" checked><span>RU</span></label>
+        <label lang="en"><input type="radio" name="language" value="en" aria-label="English"><span>EN</span></label>
+      </div>
     </header>
 
     <h1 id="title">Чердак</h1>
@@ -29,18 +32,19 @@
     <div class="slip">
       <div class="slip-slot"></div>
       <div class="slip-paper" id="paper">
-        <div class="slip-head"><span class="slip-brand">ЧЕРДАК</span><span id="slipSite"></span></div>
-        <p class="slip-note" id="note" hidden></p>
-        <div class="actions" id="actions"></div>
-        <p class="copied" id="copied" hidden></p>
-        <p class="copied account-check" id="accountCheck" hidden></p>
+        <div class="slip-head"><span class="slip-brand" id="slipBrand">ЧЕРДАК</span><span id="slipSite"></span></div>
+        <p class="slip-note" id="note" lang="ru" hidden></p>
+        <div class="actions" id="actions" lang="ru"></div>
+        <p class="copied" id="copied" lang="ru" hidden></p>
+        <p class="copied account-check" id="accountCheck" lang="ru" hidden></p>
         <div class="slip-stamp" id="stamp" hidden>Скопировано</div>
       </div>
     </div>
 
-    <section class="next" id="next">
-      <p class="paste">Теперь вставь это в заказ — в боте или на сайте: <kbd>Ctrl</kbd>+<kbd>V</kbd></p>
-      <a class="btn btn-on-field btn-block" href="https://t.me/cherdax_bot" target="_blank" rel="noopener">
+    <section class="next" id="next" hidden>
+      <p class="paste" lang="ru">Теперь вставь это в заказ — в боте или на сайте: <kbd>Ctrl</kbd>+<kbd>V</kbd></p>
+      <p class="paste" lang="en">Your clipboard may contain sensitive data. Do not share session tokens or cookies.</p>
+      <a class="btn btn-on-field btn-block" lang="ru" href="https://t.me/cherdax_bot" target="_blank" rel="noopener">
         Открыть бота Чердак <svg class="i"><use href="#i-out"/></svg>
       </a>
     </section>
@@ -52,7 +56,7 @@
 
     <p class="fine" id="fine">
       <svg class="i"><use href="#i-lock"/></svg>
-      <span>Читаю только по нажатию, никуда не отправляю. Это ключ от аккаунта: вставляй только в заказ Чердака.</span>
+      <span id="privacy"></span>
     </p>
   </main>
 

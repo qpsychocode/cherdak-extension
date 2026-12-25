@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 
 import { SERVICES, packAllCookies, packChatGpt, packChatGptAccountId, packClaudeKey, packClaudeOrg, packGeminiSession, packGrok, serviceForHost } from "../extension/extractors.mjs";
-import { readChatGptSessionInTab, readGoogleEmailInTab, readGoogleSession, readServiceCookies } from "../extension/readers.mjs";
+import { isPlayOsidStale, readChatGptSessionInTab, readGoogleEmailInTab, readGoogleSession, readServiceCookies } from "../extension/readers.mjs";
 
 const read = (path) => readFileSync(new URL(`../extension/${path}`, import.meta.url), "utf8");
 const manifest = JSON.parse(read("manifest.json"));
@@ -26,6 +26,7 @@ test("manifest: MV3, все файлы на месте, пределы Chrome We
 test("manifest: минимальные разрешения, без фона и <all_urls>", () => {
   assert.deepEqual([...manifest.permissions].sort(), ["activeTab", "cookies", "scripting"]);
   assert.deepEqual([...manifest.host_permissions].sort(), [
+    "*://accounts.google.com/*",
     "*://gemini.google.com/*",
     "*://google.com/*",
     "*://one.google.com/*",
@@ -200,6 +201,7 @@ test("Gemini: упаковка сессии google-session/v1 (куки по х�
     { name: "PLAY_ACTIVE_ACCOUNT", value: "authuser-1", domain: "play.google.com", path: "/", secure: true, httpOnly: false, session: true, storeId: "0" },
     { name: "__Secure-OSID", value: "g.a000AAAA1111pay", domain: "payments.google.com", path: "/", secure: true, httpOnly: true, session: false, expirationDate: sidExp, storeId: "0" },
     { name: "ONE_SID", value: "one-val", domain: "one.google.com", path: "/", secure: true, httpOnly: true, session: true, storeId: "0" },
+    { name: "LSID", value: "lsid-val", domain: "accounts.google.com", path: "/", secure: true, httpOnly: true, session: false, expirationDate: sidExp, storeId: "0" },
     { name: "IGNORED", value: "x", domain: "gemini.google.com", path: "/", secure: true, httpOnly: false, session: true, storeId: "0" }
   ];
 
@@ -235,8 +237,9 @@ test("Gemini: упаковка сессии google-session/v1 (куки по х�
   assert.match(data.by_host["play.google.com"], /OSID=g\.a000AAAA1111play/);
   assert.equal(data.by_host["payments.google.com"], "__Secure-OSID=g.a000AAAA1111pay");
   assert.equal(data.by_host["one.google.com"], "ONE_SID=one-val");
-  assert.equal(data.cookies.length, 8);
-  assert.ok(data.cookies.every((c) => !("storeId" in c) && typeof c.expires === "number" && ["global", "play", "payments", "one"].includes(c.scope)));
+  assert.equal(data.by_host["accounts.google.com"], "LSID=lsid-val");
+  assert.equal(data.cookies.length, 9);
+  assert.ok(data.cookies.every((c) => !("storeId" in c) && typeof c.expires === "number" && ["global", "play", "payments", "one", "accounts"].includes(c.scope)));
 
   assert.equal(packGeminiSession({ googleSession: { cookies: [] } }).reason, "notLoggedIn");
   assert.equal(packGeminiSession({ googleSession: { cookies: rawCookies, googleOneUnavailable: true } }).reason, "googleOneUnavailable");
@@ -284,6 +287,48 @@ test("Gemini: readGoogleSession прогревает one/play/payments, учит
   assert.equal(fetched.length, 0, "в инкогнито popup fetch не должен трогать обычный профиль");
   assert.equal(executed.length, 2);
   assert.equal(incog.email, "u1@gmail.com");
+});
+
+test("Gemini: устаревший OSID на play.google.com сбрасывается перед прогревом, свежий не трогается", async () => {
+  const sidExp = 1893456000;
+  const freshCookies = [
+    { name: "SID", value: "g.a000AAAA1111sid", domain: ".google.com", path: "/", expirationDate: sidExp, storeId: "0" },
+    { name: "OSID", value: "g.a000AAAA1111play", domain: "play.google.com", path: "/", expirationDate: sidExp, storeId: "0" }
+  ];
+  const staleByPrefix = [
+    { name: "SID", value: "g.a000AAAA1111sid", domain: ".google.com", path: "/", expirationDate: sidExp, storeId: "0" },
+    { name: "OSID", value: "g.a000BBBB2222play", domain: "play.google.com", path: "/", expirationDate: sidExp, storeId: "0" }
+  ];
+  const staleByExpiry = [
+    { name: "SID", value: "g.a000AAAA1111sid", domain: ".google.com", path: "/", expirationDate: sidExp, storeId: "0" },
+    { name: "OSID", value: "g.a000AAAA1111play", domain: "play.google.com", path: "/", expirationDate: sidExp - 120, storeId: "0" }
+  ];
+  assert.equal(isPlayOsidStale(freshCookies), false);
+  assert.equal(isPlayOsidStale(staleByPrefix), true);
+  assert.equal(isPlayOsidStale(staleByExpiry), true);
+
+  const events = [];
+  let current = staleByPrefix;
+  const api = {
+    getAllCookieStores: async () => [{ id: "7", tabIds: [12] }],
+    getAll: async ({ domain }) => current.filter((c) => c.domain.replace(/^\./, "") === domain),
+    remove: async (details) => { events.push(["remove", details.name, details.url, details.storeId]); return details; }
+  };
+  const fetchImpl = async (url) => {
+    events.push(["fetch", new URL(url).hostname]);
+    if (url.includes("play.google.com")) current = freshCookies;
+    return { ok: true, url, text: async () => '{"oPEP7c":"u@gmail.com"}' };
+  };
+
+  await readGoogleSession(api, { id: 12, url: "https://play.google.com/store/account/subscriptions", incognito: false }, { fetchImpl });
+  const firstFetchIdx = events.findIndex((e) => e[0] === "fetch");
+  const removeEvents = events.filter((e) => e[0] === "remove");
+  assert.ok(removeEvents.length > 0 && events.findIndex((e) => e[0] === "remove") < firstFetchIdx, "сброс OSID идёт до прогрева");
+  assert.ok(removeEvents.every((e) => ["OSID", "__Secure-OSID"].includes(e[1]) && e[3] === "7"), "чистим только OSID на play.google.com в текущем storeId");
+
+  events.length = 0;
+  await readGoogleSession(api, { id: 12, url: "https://play.google.com/store/account/subscriptions", incognito: false }, { fetchImpl });
+  assert.equal(events.filter((e) => e[0] === "remove").length, 0, "свежий OSID не удаляется");
 });
 
 test("сервис по адресу вкладки", () => {

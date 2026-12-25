@@ -5,6 +5,7 @@
 //   сессия Gemini — куки Google (google.com, play/payments/one.google.com) и сверка почты аккаунта.
 // Больше никаких запросов: на свои или чужие серверы расширение ничего не отправляет.
 import { SERVICES, serviceForHost } from "./extractors.mjs";
+import { initLanguage } from "./language.mjs";
 import { readChatGptSessionInTab, readGoogleSession, readServiceCookies } from "./readers.mjs";
 
 const $ = (id) => document.getElementById(id);
@@ -136,9 +137,6 @@ function setDemo(src, label) {
 
 function showPicker() {
   document.body.dataset.service = "none";
-  $("title").textContent = "Открой сервис";
-  $("lead").textContent = "Работаю на этих сайтах. Открой нужный, войди в свой аккаунт и нажми на значок Чердака ещё раз.";
-  $("slipSite").textContent = "сервисы";
   $("actions").replaceChildren(...Object.values(SERVICES).map((svc) => node("button", {
     class: "btn btn-ghost btn-block btn-site", type: "button", data: { open: svc.url }
   }, node("span", {}, svc.name), node("small", {}, svc.site))));
@@ -149,7 +147,6 @@ function showPicker() {
 function showService() {
   document.body.dataset.service = service.id;
   $("title").textContent = service.name;
-  $("lead").textContent = service.lead;
   $("slipSite").textContent = service.site;
   renderActions();
   // До копирования — обещание «читаю только по нажатию»; после — что делать со скопированным.
@@ -227,6 +224,7 @@ async function init() {
   service = serviceForHost(hostOf(activeTab));
   if (service) showService();
   else showPicker();
+  initLanguage(document, service?.lead);
 }
 
 init();

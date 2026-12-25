@@ -58,7 +58,7 @@
 - **cookies:**
 
 ```
-Данные входа (__Secure-next-auth.session-token на chatgpt.com, sessionKey на claude.ai, sso на grok.com, куки сессии Google на google.com, play.google.com, payments.google.com и one.google.com) хранятся в куки с пометкой httpOnly — страница их не видит. Расширение читает куки только этих сайтов и только когда пользователь нажал кнопку «Скопировать…», и кладёт результат в его буфер обмена.
+Данные входа (__Secure-next-auth.session-token на chatgpt.com, sessionKey на claude.ai, sso на grok.com, куки сессии Google на google.com, play.google.com, payments.google.com, one.google.com и accounts.google.com) хранятся в куки с пометкой httpOnly — страница их не видит. Расширение читает куки только этих сайтов и только когда пользователь нажал кнопку «Скопировать…», и кладёт результат в его буфер обмена.
 ```
 
 - **activeTab:**
@@ -76,7 +76,7 @@
 - **Разрешения на хосты:**
 
 ```
-chatgpt.com, chat.openai.com, claude.ai, grok.com, gemini.google.com, google.com, one.google.com, payments.google.com, play.google.com — сайты, данные входа которых копирует расширение (без wildcard *.google.com и без доступа к Gmail/Drive). Других сайтов расширение не касается.
+chatgpt.com, chat.openai.com, claude.ai, grok.com, gemini.google.com, google.com, one.google.com, payments.google.com, play.google.com, accounts.google.com — сайты, данные входа которых копирует расширение (без wildcard *.google.com и без доступа к Gmail/Drive). Других сайтов расширение не касается.
 ```
 
 - **Удалённый код:** «Нет, я не использую удалённый код».

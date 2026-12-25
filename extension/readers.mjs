@@ -23,7 +23,7 @@ export async function warmGoogleUrlsInTab(urls) {
   return true;
 }
 
-const GOOGLE_SESSION_DOMAINS = ["google.com", "play.google.com", "payments.google.com", "one.google.com"];
+const GOOGLE_SESSION_DOMAINS = ["google.com", "play.google.com", "payments.google.com", "one.google.com", "accounts.google.com"];
 const GOOGLE_ONE_UNAVAILABLE_TEXT = [
   "google one is not available for your google account",
   "google one 暂不支持您的 google 账号",
@@ -116,6 +116,47 @@ export async function readServiceCookies(api, tabId, domains, all) {
   return deduplicateCookies(lists.flat());
 }
 
+function cookieExpiresSec(cookie) {
+  if (!cookie || cookie.session === true) return -1;
+  const raw = cookie.expirationDate ?? cookie.expires;
+  return Number.isFinite(Number(raw)) ? Math.round(Number(raw)) : -1;
+}
+
+export function isPlayOsidStale(cookies) {
+  const hostOf = (domain) => String(domain || "").replace(/^\./, "").toLowerCase();
+  const list = Array.isArray(cookies) ? cookies : [];
+  const globalSid = list.find((c) => hostOf(c.domain) === "google.com" && c.name === "SID")
+    || list.find((c) => hostOf(c.domain) === "google.com" && c.name === "__Secure-1PSID")
+    || null;
+  const playOsid = list.find((c) => hostOf(c.domain) === "play.google.com" && c.name === "OSID") || null;
+  if (!globalSid || !playOsid) return false;
+  const sidExp = cookieExpiresSec(globalSid);
+  const osidExp = cookieExpiresSec(playOsid);
+  if (sidExp > 0 && osidExp > 0 && osidExp < sidExp - 60) return true;
+  const sidVal = String(globalSid.value || "");
+  const osidVal = String(playOsid.value || "");
+  return sidVal.startsWith("g.a000") && osidVal.startsWith("g.a000") && sidVal.slice(0, 10) !== osidVal.slice(0, 10);
+}
+
+async function clearStalePlayOsid(cookiesApi, tabId) {
+  if (typeof cookiesApi?.remove !== "function") return [];
+  const stores = await cookiesApi.getAllCookieStores();
+  const storeId = stores.find((store) => store.tabIds.includes(tabId))?.id;
+  if (storeId === undefined) return [];
+  const removed = [];
+  for (const name of ["OSID", "__Secure-OSID"]) {
+    for (const url of ["https://play.google.com/", "http://play.google.com/"]) {
+      try {
+        const res = await cookiesApi.remove({ url, name, storeId });
+        if (res) removed.push(`${name}@${url}`);
+      } catch {
+        // Best-effort cleanup; warming still runs below.
+      }
+    }
+  }
+  return removed;
+}
+
 export async function readGoogleSession(cookiesApi, tab, {
   fetchImpl = globalThis.fetch,
   executeScript = null,
@@ -134,6 +175,12 @@ export async function readGoogleSession(cookiesApi, tab, {
     const activeCookie = initialCookies.find((c) => c.name === "PLAY_ACTIVE_ACCOUNT");
     const cookieMatch = String(activeCookie?.value || "").match(/authuser-(\d+)/);
     if (cookieMatch) authuser = Number(cookieMatch[1]);
+  }
+
+  // If play.google.com carries a stale OSID from a previous Google account/session,
+  // drop it in this cookie store right before warming Play so a fresh OSID is minted.
+  if (isPlayOsidStale(initialCookies)) {
+    await clearStalePlayOsid(cookiesApi, tabId);
   }
 
   const urls = googleUrlsFor(authuser);

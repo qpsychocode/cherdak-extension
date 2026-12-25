@@ -91,6 +91,7 @@ function googleScopeOf(domain) {
   if (host === "play.google.com") return "play";
   if (host === "payments.google.com") return "payments";
   if (host === "one.google.com") return "one";
+  if (host === "accounts.google.com") return "accounts";
   return "other";
 }
 
@@ -202,9 +203,11 @@ export function packGeminiSession({ googleSession } = {}) {
   const playHeader = googleHostHeader(list, "play");
   const paymentsHeader = googleHostHeader(list, "payments");
   const oneHeader = googleHostHeader(list, "one");
+  const accountsHeader = googleHostHeader(list, "accounts");
   if (playHeader) byHost["play.google.com"] = playHeader;
   if (paymentsHeader) byHost["payments.google.com"] = paymentsHeader;
   if (oneHeader) byHost["one.google.com"] = oneHeader;
+  if (accountsHeader) byHost["accounts.google.com"] = accountsHeader;
 
   const payload = {
     provider: "google",
@@ -271,7 +274,8 @@ export const SERVICES = {
     name: "Gemini",
     site: "gemini.google.com",
     url: "https://gemini.google.com/",
-    cookieDomains: ["gemini.google.com", "google.com", "play.google.com", "payments.google.com", "one.google.com"],
+    cookieDomains: ["gemini.google.com", "google.com", "play.google.com", "payments.google.com", "one.google.com", "accounts.google.com"],
+    demo: "demos/gemini.gif",
     lead: "Скопирую сессию Gemini для заказа или все куки.",
     loginHint: "Войди в Google-аккаунт на gemini.google.com (или play.google.com) и нажми ещё раз.",
     actions: [

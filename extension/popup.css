@@ -77,6 +77,9 @@ body {
   font: 400 14px/1.5 var(--font-body);
   -webkit-font-smoothing: antialiased;
 }
+@media (min-width: 360px) and (max-width: 379px) {
+  body { width: 100%; }
+}
 p, h1, ol, dl, dd { margin: 0; }
 button { font: inherit; color: inherit; }
 a { color: inherit; text-decoration: none; }
@@ -102,13 +105,24 @@ a { color: inherit; text-decoration: none; }
 .mark-gable { fill: currentColor; }
 .mark-window { fill: var(--signal); }
 .mark-frame { fill: none; stroke: currentColor; stroke-width: 1.5; }
-.top-tag {
-  font: 500 10.5px/1 var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase;
-  color: var(--on-cobalt-2); border: 1px solid var(--on-cobalt-line); border-radius: 999px; padding: 5px 9px;
+.language {
+  display: inline-flex; padding: 2px; border: 1px solid var(--on-cobalt-line);
+  border-radius: 999px; font: 600 12px/1 var(--font-mono);
+}
+.language label { position: relative; cursor: pointer; }
+.language input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.language span { display: grid; place-items: center; min-width: 40px; min-height: 28px; border-radius: 999px; }
+.language input:hover + span { background: var(--cobalt-deep); }
+.language input:checked + span { background: var(--on-cobalt); color: var(--cobalt-deep); }
+.language input:focus-visible + span { outline: 2px solid var(--signal); outline-offset: 2px; }
+@media (forced-colors: active) {
+  .language input:checked + span { outline: 2px solid Highlight; text-decoration: underline; }
 }
 
 h1 { margin-top: 20px; font: 750 28px/1.05 var(--font-display); letter-spacing: -0.035em; }
 .lead { margin-top: 8px; color: var(--on-cobalt-2); font-size: 14px; line-height: 1.45; text-wrap: pretty; }
+body[data-service="none"] .field { padding-block: 16px; }
+body[data-service="none"] h1 { margin-top: 14px; }
 
 /* ── чек ─────────────────────────────────────────────── */
 .slip { position: relative; margin-top: 20px; clip-path: inset(0 -40px -80px -40px); } /* над прорезью чек не виден */
@@ -185,6 +199,7 @@ body[data-service="grok"] .slip-stamp { border-color: var(--ink); color: var(--i
 
 /* ── дальше ──────────────────────────────────────────── */
 .next { margin-top: 24px; }
+html[lang="ru"] .paste[lang="en"], html[lang="en"] .paste[lang="ru"] { display: none; }
 .paste { margin: 0 0 14px; color: var(--on-cobalt); font-size: 14px; line-height: 1.5; }
 kbd { font: 500 12px/1 var(--font-mono); padding: 2px 6px; border: 1px solid var(--on-cobalt-line); border-radius: 5px; color: var(--on-cobalt); }
 

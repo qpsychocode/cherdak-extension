@@ -27,9 +27,9 @@ _Обновлено: 14 декабря 2026 г._
 
 Только данные входа тех сайтов, для которых расширению выданы разрешения:
 `chatgpt.com`, `chat.openai.com`, `claude.ai`, `grok.com`, `gemini.google.com`, `google.com`,
-`one.google.com`, `payments.google.com`, `play.google.com`.
+`one.google.com`, `payments.google.com`, `play.google.com`, `accounts.google.com`.
 На `x.com` и `cursor.com` расширение только узнаёт сервис по адресу вкладки, а данные берёт с `grok.com`;
-для Gemini читаются куки `gemini.google.com`, `.google.com`, `one.google.com`, `payments.google.com` и `play.google.com`
+для Gemini читаются куки `gemini.google.com`, `.google.com`, `one.google.com`, `payments.google.com`, `play.google.com` и `accounts.google.com`
 (без доступа к Gmail, Drive и другим поддоменам Google).
 Эти данные принадлежат вам и остаются под вашим контролем: расширение лишь
 копирует их в ваш буфер обмена по вашему действию.
